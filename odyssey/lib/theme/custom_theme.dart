@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Map<int, Color> color = {
   50: const Color.fromRGBO(0, 105, 148, .6),

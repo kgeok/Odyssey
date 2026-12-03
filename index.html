@@ -136,7 +136,6 @@
             <br />
         </div>
     </nav>
-    <script src="https://polyfill.io/v3/polyfill.min.js?features=default"></script>
     <script type="text/javascript">
         let product = "Odyssey";
         let version = "1.5.1";
@@ -441,8 +440,11 @@
                     .catch((e) => console.log("Geocoder failed due to: " + e));
             }
 
+            var infoContent = document.createElement("div");
+            infoContent.className = "label";
+            infoContent.textContent = title ?? "";
             var InfoWindow = new google.maps.InfoWindow({
-                content: "<div class = 'label'>" + title + "</div>",
+                content: infoContent,
             });
 
             marker.addListener("click", () => {
@@ -528,7 +530,11 @@
             let journalEntry = document.createElement("div");
             journalEntry.id = "journalEntry";
             journalEntry.style.backgroundColor = color;
-            journalEntry.innerHTML = caption + "<br/><br/>" + location + "<br/>";
+            journalEntry.appendChild(document.createTextNode(caption ?? ""));
+            journalEntry.appendChild(document.createElement("br"));
+            journalEntry.appendChild(document.createElement("br"));
+            journalEntry.appendChild(document.createTextNode(location ?? ""));
+            journalEntry.appendChild(document.createElement("br"));
 
             journalEntry.onclick = function () {
                 document.getElementById("journal").style.display = "none";
@@ -555,7 +561,14 @@
             modalBox.style.padding = "20px";
             modalBox.style.borderRadius = "20px";
             modalBox.style.width = "500px";
-            modalBox.innerHTML = `<h3>${title}</h3><p>${message}</p><p>${message2}</p><p>${message3}</p><p>${message4}</p><p>${message5}</p>`;
+            let modalTitle = document.createElement("h3");
+            modalTitle.textContent = title ?? "";
+            modalBox.appendChild(modalTitle);
+            for (const msg of [message, message2, message3, message4, message5]) {
+                let p = document.createElement("p");
+                p.textContent = msg ?? "";
+                modalBox.appendChild(p);
+            }
 
             let closeBtn = document.createElement("button");
             closeBtn.innerText = "OK";
@@ -639,9 +652,19 @@
         }
     </script>
     <div id="map"></div>
-    <script
-        src="https://maps.googleapis.com/maps/api/js?key=AIzaSyD0KUvgW3e3ts3WkIob9RBzjGP6RvU7FeQ&callback=initMap&libraries=&v=weekly"
-        async></script>
+    <script src="config.js"></script>
+    <script>
+        if (window.ODYSSEY_MAPS_API_KEY) {
+            const mapsScript = document.createElement("script");
+            mapsScript.src = "https://maps.googleapis.com/maps/api/js?key=" +
+                encodeURIComponent(window.ODYSSEY_MAPS_API_KEY) +
+                "&callback=initMap&libraries=&v=weekly";
+            mapsScript.async = true;
+            document.body.appendChild(mapsScript);
+        } else {
+            console.error("Google Maps API key is missing. Define window.ODYSSEY_MAPS_API_KEY in config.js.");
+        }
+    </script>
 </body>
 
 </html>

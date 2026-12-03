@@ -1,12 +1,11 @@
-// ignore_for_file: use_build_context_synchronously, avoid_print
-
+// ignore_for_file: avoid_print
 import 'dart:collection';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:odyssey/dialogs.dart';
 import 'package:odyssey/theme/custom_theme.dart';
@@ -26,6 +25,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+  ));
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: CustomTheme.lightTheme,
@@ -64,10 +69,10 @@ late GoogleMapController mapController;
 Color pincolor = Color(int.parse(defaultPinColor));
 String colorBuffer =
     "FF0000"; //Default Pin Color when Map settings are not initialized
-Color pickerColor = Color(
-    0xffff0000); //Value is not constant because it is changed with the picker
-Color currentColor = Color(
-    0xffff0000); //Value is not constant because it is changed with the picker
+Color pickerColor = Color(int.parse(
+    defaultPinColor)); //Value is not constant because it is changed with the picker
+Color currentColor = Color(int.parse(
+    defaultPinColor)); //Value is not constant because it is changed with the picker
 LatLng center =
     LatLng(defaultCenterLat, defaultCenterLng); //Default center of Map
 LatLng currentLocation = center; //Using center as a buffer
@@ -284,7 +289,8 @@ const routeColors = {
   8: 0xFF000000
 };
 
-Future bitmapDescriptorFromSvg(BuildContext context, String shape) async {
+Future<BitmapDescriptor> bitmapDescriptorFromSvg(
+    BuildContext context, String shape) async {
   double width = 75;
   double height = 175;
   final PictureInfo pictureInfo =
@@ -293,13 +299,17 @@ Future bitmapDescriptorFromSvg(BuildContext context, String shape) async {
       await pictureInfo.picture.toImage(width.toInt(), height.toInt());
   ByteData? bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   if (bytes == null) {
+    pictureInfo.picture.dispose();
+    image.dispose();
     return BitmapDescriptor.defaultMarker;
   }
+  pictureInfo.picture.dispose();
+  image.dispose();
   return BitmapDescriptor.bytes(bytes.buffer.asUint8List(),
       width: width / 2.5, height: height / 2.5);
 }
 
-Future redirectURL(String url) async {
+Future<void> redirectURL(String url) async {
   if (!await launchUrl(Uri.parse(url))) {
     print("Error Launching Link");
   }
@@ -356,12 +366,16 @@ String priceToString(places.PriceLevel? price) {
 }
 
 Future<Uint8List> googlePlacePhotoReftoBytes(String photoRef) async {
-  return (await NetworkAssetBundle(Uri.parse(
-              "https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference=$photoRef&key=$apikey"))
-          .load(
-              "https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference=$photoRef&key=$apikey"))
-      .buffer
-      .asUint8List();
+  try {
+    return (await NetworkAssetBundle(Uri.parse(
+                "https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference=$photoRef&key=$apikey"))
+            .load(
+                "https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference=$photoRef&key=$apikey"))
+        .buffer
+        .asUint8List();
+  } catch (e) {
+    return Uint8List(0);
+  }
 }
 
 SimpleDialogOption shapeDialogOption(
@@ -414,8 +428,9 @@ void deleteCircle(int id) {
       .removeWhere((element) => (element.circleId) == CircleId(id.toString()));
 }
 
-void deleteWaypoint(int pinid) async {
-  int waypointid = waypoints.keys
+Future<void> deleteWaypoint(int pinid) async {
+  int? waypointid;
+  waypointid = waypoints.keys
       .firstWhere((element) => waypoints[element] == pins[pinid].pincoor);
 
   if (waypointid != waypoints.lastKey()!.toInt()) {
@@ -440,39 +455,47 @@ void deleteWaypoint(int pinid) async {
             .firstWhere((element) => waypoints[element] == pins[i].pincoor);
       }
     }
-    await OdysseyDatabase.instance.initDBfromState();
+    if (filter == "") {
+      await OdysseyDatabase.instance.initDBfromState();
+    }
   } else {
     if (waypoints.values.contains(pins[pinid].pincoor)) {
-      OdysseyDatabase.instance.updatePinsDB(pinid + 1, null, "waypoint");
+      await OdysseyDatabase.instance.updatePinsDB(pinid + 1, null, "waypoint");
     }
   }
 }
 
 Future<bool> checkConnection(BuildContext context) async {
-  try {
-    final mapsconnection = await InternetAddress.lookup('maps.google.com');
-    if (mapsconnection.isNotEmpty && mapsconnection[0].rawAddress.isNotEmpty) {
-      print('Connected to Google Maps');
-      return true;
+  if (!kIsWeb) {
+    try {
+      final mapsconnection = await InternetAddress.lookup('maps.google.com');
+      if (mapsconnection.isNotEmpty &&
+          mapsconnection[0].rawAddress.isNotEmpty) {
+        print('Connected to Google Maps');
+        return true;
+      }
+    } on SocketException catch (_) {
+      print('Not Connected to Google Maps');
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+          duration: const Duration(milliseconds: 2000),
+          content: const Text('No Internet Connection.'),
+          action: SnackBarAction(
+              label: 'More Info',
+              onPressed: () {
+                simpleDialog(
+                    context,
+                    "No Internet Connection",
+                    "Please check your device settings",
+                    "Some functionality may not be available at this time.",
+                    "error");
+              })));
+      return false;
+    } catch (e) {
+      return false;
     }
-  } on SocketException catch (_) {
-    print('Not Connected to Google Maps');
-    scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
-        duration: const Duration(milliseconds: 2000),
-        content: const Text('No Internet Connection.'),
-        action: SnackBarAction(
-            label: 'More Info',
-            onPressed: () {
-              simpleDialog(
-                  context,
-                  "No Internet Connection",
-                  "Please check your device settings",
-                  "Some functionality may not be available at this time.",
-                  "error");
-            })));
-    return false;
-  } catch (e) {
-    return false;
+  } else {
+    //We're already on the web
+    return true;
   }
   return false;
 }
@@ -503,7 +526,7 @@ class SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  void toggleMapView() {
+  Future<void> toggleMapView() async {
     switch (mapType) {
       case MapType.normal:
         setState(() {
@@ -530,10 +553,10 @@ class SettingsPageState extends State<SettingsPage> {
           mapType = MapType.normal;
         });
     }
-    OdysseyDatabase.instance.updatePrefsDB(mapZoom, bearing, mapType);
+    await OdysseyDatabase.instance.updatePrefsDB(mapZoom, bearing, mapType);
   }
 
-  void toggleMapModes() {
+  Future<void> toggleMapModes() async {
     switch (mapType) {
       case MapType.normal:
         setState(() {
@@ -561,7 +584,7 @@ class SettingsPageState extends State<SettingsPage> {
         });
     }
 
-    OdysseyDatabase.instance.updatePrefsDB(mapZoom, bearing, mapType);
+    await OdysseyDatabase.instance.updatePrefsDB(mapZoom, bearing, mapType);
   }
 
   void clearAllPinsWarning(BuildContext context) async {
@@ -588,10 +611,10 @@ class SettingsPageState extends State<SettingsPage> {
               ),
               TextButton(
                 child: Text('OK', style: dialogBody),
-                onPressed: () {
-                  clearStateMarkers();
+                onPressed: () async {
                   Navigator.of(context).pop();
                   Navigator.of(context).pop();
+                  await clearStateMarkers();
                 },
               )
             ]);
@@ -623,10 +646,10 @@ class SettingsPageState extends State<SettingsPage> {
               ),
               TextButton(
                 child: Text('OK', style: dialogBody),
-                onPressed: () {
-                  clearStatePolylines();
+                onPressed: () async {
                   Navigator.of(context).pop();
                   Navigator.of(context).pop();
+                  await clearStatePolylines();
                 },
               )
             ]);
@@ -658,10 +681,10 @@ class SettingsPageState extends State<SettingsPage> {
               ),
               TextButton(
                 child: Text('OK', style: dialogBody),
-                onPressed: () {
-                  clearStatePhotos();
+                onPressed: () async {
                   Navigator.of(context).pop();
                   Navigator.of(context).pop();
+                  await clearStatePhotos();
                 },
               )
             ]);
@@ -682,63 +705,74 @@ class SettingsPageState extends State<SettingsPage> {
                 child: ListBody(
                     children:
                         List<Widget>.generate(waypoints.length, (int index) {
-                  return ListTile(
-                    onTap: () async {
-                      Navigator.pop(context);
-                      showDialog(
-                          context: context,
-                          builder: (BuildContext context) {
-                            return AlertDialog(
-                                title: Text(
-                                  "Options",
-                                  style: dialogHeader,
-                                ),
-                                content: SingleChildScrollView(
-                                    child: ListBody(children: [
-                                  SimpleDialogOption(
-                                    onPressed: () {
-                                      Navigator.pop(context);
-                                      Navigator.pop(context);
-
-                                      int waypointToPinId = pins
-                                          .firstWhere((element) =>
-                                              element.pincoor ==
-                                              waypoints[index + 1])
-                                          .pinid;
-                                      deleteWaypoint(waypointToPinId);
-                                      onUpdate?.call();
-                                    },
-                                    child: Text('Delete Waypoint',
-                                        style: GoogleFonts.quicksand(
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.red)),
+                  try {
+                    return ListTile(
+                      onTap: () async {
+                        Navigator.pop(context);
+                        showDialog(
+                            context: context,
+                            builder: (BuildContext context) {
+                              return AlertDialog(
+                                  title: Text(
+                                    "Options",
+                                    style: dialogHeader,
                                   ),
-                                ])),
-                                actions: <Widget>[
-                                  TextButton(
-                                    child: Text('Dismiss', style: dialogBody),
-                                    onPressed: () {
-                                      Navigator.pop(context);
-                                    },
-                                  )
-                                ]);
-                          });
-                    },
-                    title: Text("Waypoint - Point ${index + 1}",
-                        style: GoogleFonts.quicksand(
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        )),
-                    subtitle: Text(
-                        pins
-                            .firstWhere((element) =>
-                                element.pincoor == waypoints[index + 1])
-                            .pinlocation,
-                        style: GoogleFonts.quicksand(
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        )),
-                  );
+                                  content: SingleChildScrollView(
+                                      child: ListBody(children: [
+                                    SimpleDialogOption(
+                                      onPressed: () async {
+                                        Navigator.pop(context);
+                                        Navigator.pop(context);
+
+                                        int waypointToPinId = pins
+                                            .firstWhere((element) =>
+                                                element.pincoor ==
+                                                waypoints[index + 1])
+                                            .pinid;
+
+                                        await deleteWaypoint(waypointToPinId);
+                                        onUpdate?.call();
+                                      },
+                                      child: Text('Delete Waypoint',
+                                          style: GoogleFonts.quicksand(
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.red)),
+                                    ),
+                                  ])),
+                                  actions: <Widget>[
+                                    TextButton(
+                                      child: Text('Dismiss', style: dialogBody),
+                                      onPressed: () {
+                                        Navigator.pop(context);
+                                      },
+                                    )
+                                  ]);
+                            });
+                      },
+                      title: Text("Waypoint - Point ${index + 1}",
+                          style: GoogleFonts.quicksand(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          )),
+                      subtitle: Text(
+                          pins
+                              .firstWhere((element) =>
+                                  element.pincoor == waypoints[index + 1])
+                              .pinlocation,
+                          style: GoogleFonts.quicksand(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          )),
+                    );
+                  } catch (e) {
+                    return ListTile(
+                      title: Text("<Invalid Waypoint>",
+                          style: GoogleFonts.quicksand(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.red,
+                          )),
+                    );
+                  }
                 })),
               ),
               actions: <Widget>[
@@ -759,7 +793,7 @@ class SettingsPageState extends State<SettingsPage> {
         });
   }
 
-  void clearStateMarkers() {
+  Future<void> clearStateMarkers() async {
     cleanBuffers();
     statemarkers = {};
     statepolylines = {};
@@ -768,22 +802,22 @@ class SettingsPageState extends State<SettingsPage> {
     waypointCounter = 0;
     pins.clear();
     waypoints.clear();
-    OdysseyDatabase.instance
+    await OdysseyDatabase.instance
         .updatePrefsDB(defaultMapZoom, defaultBearing, defaultMapType);
-    OdysseyDatabase.instance.clearPinsDB();
+    await OdysseyDatabase.instance.clearPinsDB();
     onUpdate?.call();
   }
 
-  void clearStatePolylines() {
+  Future<void> clearStatePolylines() async {
     cleanBuffers();
     statepolylines = {};
     waypointCounter = 0;
     waypoints.clear();
-    OdysseyDatabase.instance.clearWaypointsDB();
+    await OdysseyDatabase.instance.clearWaypointsDB();
     onUpdate?.call();
   }
 
-  void clearStatePhotos() {
+  Future<void> clearStatePhotos() async {
     cleanBuffers();
     statemarkers = {};
     statepolylines = {};
@@ -792,7 +826,7 @@ class SettingsPageState extends State<SettingsPage> {
     waypointCounter = 0;
     pins.clear();
     waypoints.clear();
-    OdysseyDatabase.instance.clearPhotosDB();
+    await OdysseyDatabase.instance.clearPhotosDB();
     onUpdate?.call();
   }
 
@@ -920,9 +954,9 @@ class SettingsPageState extends State<SettingsPage> {
                   title: Text("Toggle Map View",
                       style: GoogleFonts.quicksand(
                           color: Colors.black, fontWeight: FontWeight.w500)),
-                  onTap: () {
+                  onTap: () async {
                     Navigator.pop(context);
-                    toggleMapView();
+                    await toggleMapView();
                     onUpdate?.call();
                   },
                 ),
@@ -931,9 +965,9 @@ class SettingsPageState extends State<SettingsPage> {
                   title: Text("Toggle Map Details",
                       style: GoogleFonts.quicksand(
                           color: Colors.black, fontWeight: FontWeight.w500)),
-                  onTap: () {
+                  onTap: () async {
                     Navigator.pop(context);
-                    toggleMapModes();
+                    await toggleMapModes();
                     onUpdate?.call();
                   },
                 )
@@ -1135,7 +1169,7 @@ class SettingsPageState extends State<SettingsPage> {
                                         shape = defaultPinShape;
                                       }
                                       pinCounter++;
-                                      OdysseyDatabase.instance.addPinDB(
+                                      await OdysseyDatabase.instance.addPinDB(
                                           pinCounter,
                                           elements[0],
                                           date,
@@ -1155,11 +1189,14 @@ class SettingsPageState extends State<SettingsPage> {
                                         "Please Check Content And Try Again",
                                         "error");
                                   }
+                                  onUpdate?.call();
                                   //reenumerateState();
                                 },
                               )
                             ]);
-                      });
+                      }).whenComplete(() {
+                    noteTextController.dispose();
+                  });
                 },
               ),
               ListTile(
@@ -1215,7 +1252,7 @@ class SettingsPageState extends State<SettingsPage> {
 }
 
 class OdysseyMainState extends State<OdysseyMain> {
-  Future populateMapfromState({bool startup = false}) async {
+  Future<void> populateMapfromState({bool startup = false}) async {
     (!kIsWeb)
         ? await OdysseyDatabase.instance.initStatefromDB()
         : await OdysseyDatabaseWeb.instance.initStatefromDB();
@@ -1223,6 +1260,8 @@ class OdysseyMainState extends State<OdysseyMain> {
     Set<Marker> tempMarkers = {};
     Set<Polyline> tempPolylines = {};
     List<int> tempJournal = [];
+
+    if (!mounted) return;
 
     setState(() {
       statemarkers.clear();
@@ -1238,6 +1277,7 @@ class OdysseyMainState extends State<OdysseyMain> {
       colorToHex(pincolor);
       pickerColor = pincolor;
       shape = pins[i].pinshape;
+      if (!mounted) return;
       BitmapDescriptor bitmapDescriptor =
           await bitmapDescriptorFromSvg(context, shape);
       caption = pins[i].pincaption ?? "";
@@ -1245,7 +1285,7 @@ class OdysseyMainState extends State<OdysseyMain> {
       if (pins[i].pinlocation == "Location N/A") {
         //Correction for if we didn't fine a location before due to connection issues, etc.
         pins[i].pinlocation = await reverseGeocoder(pins[i].pincoor);
-        OdysseyDatabase.instance
+        await OdysseyDatabase.instance
             .updatePinsDB(i + 1, pins[i].pinlocation, "location");
       }
 
@@ -1255,10 +1295,11 @@ class OdysseyMainState extends State<OdysseyMain> {
             position: pins[i].pincoor,
             draggable: true,
             onDragEnd: (newPos) async {
-              OdysseyDatabase.instance.updatePinsDB(i + 1, newPos, "latlng");
-              OdysseyDatabase.instance.updatePinsDB(
+              await OdysseyDatabase.instance
+                  .updatePinsDB(i + 1, newPos, "latlng");
+              await OdysseyDatabase.instance.updatePinsDB(
                   i + 1, await reverseGeocoder(newPos), "location");
-              reenumerateState();
+              await reenumerateState();
               cleanBuffers();
             },
             infoWindow: InfoWindow(
@@ -1288,6 +1329,8 @@ class OdysseyMainState extends State<OdysseyMain> {
                   .toString()))));
     }
 
+    if (!mounted) return;
+
     setState(() {
       statemarkers = tempMarkers;
       statepolylines = tempPolylines;
@@ -1309,7 +1352,7 @@ class OdysseyMainState extends State<OdysseyMain> {
     cleanBuffers();
   }
 
-  Future appendMarker(LatLng latLng) async {
+  Future<void> appendMarker(LatLng latLng) async {
     pinCounter++;
     BitmapDescriptor bitmapDescriptor =
         await bitmapDescriptorFromSvg(context, shape);
@@ -1327,10 +1370,12 @@ class OdysseyMainState extends State<OdysseyMain> {
         pinlocation: locationBuffer));
 
     (!kIsWeb)
-        ? OdysseyDatabase.instance.addPinDB(pinCounter, caption, date, pincolor,
-            shape, latLng, locationBuffer, note, null, null)
-        : OdysseyDatabaseWeb.instance.addPinDB(pinCounter, caption, date,
+        ? await OdysseyDatabase.instance.addPinDB(pinCounter, caption, date,
+            pincolor, shape, latLng, locationBuffer, note, null, null)
+        : await OdysseyDatabaseWeb.instance.addPinDB(pinCounter, caption, date,
             pincolor, shape, latLng, locationBuffer, note, null, null);
+
+    if (!mounted) return;
 
     setState(() {
       journal.add(pinCounter - 1);
@@ -1344,11 +1389,11 @@ class OdysseyMainState extends State<OdysseyMain> {
               Marker pinCounterBuffer = statemarkers
                   .firstWhere((marker) => marker.position == latLng);
               if (!kIsWeb) {
-                OdysseyDatabase.instance.updatePinsDB(
+                await OdysseyDatabase.instance.updatePinsDB(
                     int.parse(pinCounterBuffer.markerId.value),
                     newPos,
                     "latlng");
-                OdysseyDatabase.instance.updatePinsDB(
+                await OdysseyDatabase.instance.updatePinsDB(
                     int.parse(pinCounterBuffer.markerId.value),
                     await reverseGeocoder(newPos),
                     "location");
@@ -1359,7 +1404,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                     newPos,
                     "latlng"); */
               }
-              reenumerateState();
+              await reenumerateState();
               cleanBuffers();
             },
             infoWindow: InfoWindow(
@@ -1375,7 +1420,8 @@ class OdysseyMainState extends State<OdysseyMain> {
     cleanBuffers();
   }
 
-  Future appendPolyline(LatLng latLng, int id) async {
+  Future<void> appendPolyline(LatLng latLng) async {
+    late int id;
     setState(() {
       if (waypoints.values.contains(latLng)) {
         waypoints.removeWhere((key, value) => value == latLng);
@@ -1391,15 +1437,17 @@ class OdysseyMainState extends State<OdysseyMain> {
           color: Color(int.parse(
               routeColors[Random().nextInt(routeColors.length - 1)]
                   .toString()))));
-
-      OdysseyDatabase.instance.updatePinsDB(id, waypointCounter, "waypoint");
-      scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
-        content: Text('Waypoint Set.'),
-      ));
+      id = pins.firstWhere((element) => element.pincoor == latLng).pinid;
+      pins[id].pinwaypoint = waypointCounter;
     });
+    await OdysseyDatabase.instance
+        .updatePinsDB(id + 1, waypointCounter, "waypoint");
+    scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+      content: Text('Waypoint Set.'),
+    ));
   }
 
-  Future reverseGeocoder(LatLng latLng) async {
+  Future<String> reverseGeocoder(LatLng latLng) async {
     try {
       final Geocoding geocoding = Geocoding();
       List<Placemark> placeMarks = await geocoding.placemarkFromCoordinates(
@@ -1427,13 +1475,15 @@ class OdysseyMainState extends State<OdysseyMain> {
     }
   }
 
-  Future geocoder(String address) async {
+  Future<void> geocoder(String address) async {
     try {
       final Geocoding geocoding = Geocoding();
       List<Location> locations = await geocoding.locationFromAddress(address);
       if (locations.isNotEmpty) {
-        appendMarker(LatLng(locations[0].latitude, locations[0].longitude));
+        await appendMarker(
+            LatLng(locations[0].latitude, locations[0].longitude));
       } else {
+        if (!mounted) return;
         simpleDialog(
             context,
             "Address Invalid",
@@ -1442,15 +1492,18 @@ class OdysseyMainState extends State<OdysseyMain> {
             "error");
       }
     } on PlatformException {
+      if (!mounted) return;
       simpleDialog(context, "An Error Occurred",
           "Check your Connection or Settings.", "", "error");
     } catch (e) {
+      if (!mounted) return;
       simpleDialog(context, "An Error Occurred",
           "Check your Connection or Settings.", "", "error");
     }
   }
 
-  Future autofillJournalEntry(String type, LatLng latLng, int id) async {
+  Future<String> autofillJournalEntry(
+      String type, LatLng latLng, int id) async {
     switch (type) {
       case "caption":
         try {
@@ -1458,12 +1511,12 @@ class OdysseyMainState extends State<OdysseyMain> {
           List<Placemark> placeMarks = await geocoding.placemarkFromCoordinates(
               latLng.latitude, latLng.longitude);
           if (placeMarks.isNotEmpty) {
-            return placeMarks[0].name ?? pins[id - 1].pindate;
+            return placeMarks[0].name ?? pins[id - 1].pindate ?? "";
           }
-          return pins[id - 1].pindate; // Fallback to date if no name
+          return pins[id - 1].pindate ?? ""; // Fallback to date if no name
         } catch (e) {
           print("Unable To Get Location To Autofill Caption: $e");
-          return pins[id - 1].pindate;
+          return pins[id - 1].pindate ?? "";
         }
       case "note":
         return "Pin $id, Created on ${pins[id - 1].pindate}";
@@ -1626,9 +1679,18 @@ class OdysseyMainState extends State<OdysseyMain> {
                 child: Text("Options",
                     style: GoogleFonts.quicksand(
                         fontWeight: FontWeight.w600, color: contentColor)),
-                onPressed: () {
-                  showJournalOptionsBottomSheet(context, caption, location,
-                      latlng, color, date, note, shape, photo, id);
+                onPressed: () async {
+                  if (filter == "") {
+                    showJournalOptionsBottomSheet(context, caption, location,
+                        latlng, color, date, note, shape, photo, id);
+                  } else {
+                    final dbid = await OdysseyDatabase.instance
+                            .getPinByLatLngDB(latlng) ??
+                        id;
+                    if (!context.mounted) return;
+                    showJournalOptionsBottomSheet(context, caption, location,
+                        latlng, color, date, note, shape, photo, dbid);
+                  }
                 },
               ),
               TextButton(
@@ -1688,7 +1750,8 @@ class OdysseyMainState extends State<OdysseyMain> {
   void showMapOptionsDialog(BuildContext context, LatLng latlng) {
     if (kIsWeb) {
       redirectURL(
-          "http://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
+          "https://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
+      return;
     }
     if (Platform.isIOS || Platform.isMacOS) {
       showDialog(
@@ -1703,7 +1766,8 @@ class OdysseyMainState extends State<OdysseyMain> {
                       onPressed: () {
                         Navigator.pop(context);
                         launchUrl(
-                            Uri.parse("https://maps.apple.com/?q=$latlng"),
+                            Uri.parse(
+                                "https://maps.apple.com/?q=${latlng.latitude},${latlng.longitude}"),
                             mode: LaunchMode.externalApplication);
                       },
                       child: Text('Apple Maps (App)', style: dialogBody),
@@ -1722,7 +1786,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                       onPressed: () {
                         Navigator.pop(context);
                         redirectURL(
-                            "http://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
+                            "https://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
                       },
                       child: Text('Google Maps (Web)', style: dialogBody),
                     ),
@@ -1760,7 +1824,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                       onPressed: () {
                         Navigator.pop(context);
                         redirectURL(
-                            "http://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
+                            "https://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
                       },
                       child: Text('Google Maps (Web)', style: dialogBody),
                     ),
@@ -1790,7 +1854,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                       onPressed: () {
                         Navigator.pop(context);
                         redirectURL(
-                            "http://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
+                            "https://maps.google.com/maps?q=${latlng.latitude},${latlng.longitude}");
                       },
                       child: Text('Google Maps (Web)', style: dialogBody),
                     ),
@@ -1817,6 +1881,7 @@ class OdysseyMainState extends State<OdysseyMain> {
       final LatLng latlng,
       final Color color,
       final String shape,
+      final String date,
       final String note) {
     showModalBottomSheet(
         context: context,
@@ -1914,10 +1979,10 @@ class OdysseyMainState extends State<OdysseyMain> {
     final bool isLight = color.computeLuminance() > 0.5;
     final Color contentColor = isLight ? Colors.black : Colors.white;
     return SimpleDialogOption(
-      onPressed: () {
+      onPressed: () async {
         Navigator.pop(context);
-        OdysseyDatabase.instance.updatePinsDB(id, selectedShape, "shape");
-        reenumerateState();
+        await OdysseyDatabase.instance.updatePinsDB(id, selectedShape, "shape");
+        await reenumerateState();
       },
       child: Text(text,
           style: GoogleFonts.quicksand(
@@ -1925,7 +1990,8 @@ class OdysseyMainState extends State<OdysseyMain> {
     );
   }
 
-  void showEditShapeDialog(BuildContext context, int id, Color color) {
+  void showEditShapeDialog(
+      BuildContext context, int id, Color color, LatLng latLng) {
     final bool isLight = color.computeLuminance() > 0.5;
     final Color contentColor = isLight ? Colors.black : Colors.white;
 
@@ -1972,7 +2038,8 @@ class OdysseyMainState extends State<OdysseyMain> {
             .map((line) => line.trim())
             .where((line) => line.isNotEmpty)
             .toList();
-        if (!filteredAreas.contains(cleanItemBuffer[1])) {
+        if (cleanItemBuffer.length >= 2 &&
+            !filteredAreas.contains(cleanItemBuffer[1])) {
           filteredAreas.add(cleanItemBuffer[1]);
         }
       }
@@ -2044,8 +2111,8 @@ class OdysseyMainState extends State<OdysseyMain> {
                           fontWeight: FontWeight.w600, color: Colors.black)),
                   onTap: () {
                     Navigator.pop(context);
-                    showShareOptionsBottomSheet(
-                        context, caption, location, latlng, color, shape, note);
+                    showShareOptionsBottomSheet(context, caption, location,
+                        latlng, color, shape, date, note);
                   },
                 ),
                 ListTile(
@@ -2062,7 +2129,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   onTap: () async {
                     Navigator.pop(context);
                     Navigator.pop(context);
-                    appendPolyline(latlng, id);
+                    await appendPolyline(latlng);
                   },
                 ),
                 ListTile(
@@ -2077,7 +2144,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   onTap: () async {
                     Navigator.pop(context);
                     Navigator.pop(context);
-                    photoOnboarding(context, id);
+                    photoOnboarding(context, id, latlng);
                   },
                 ),
                 ListTile(
@@ -2098,7 +2165,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.pop(context);
-                    showEditColorDialog(context, id, color);
+                    showEditColorDialog(context, id, color, latlng);
                   },
                 ),
                 ListTile(
@@ -2108,7 +2175,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.pop(context);
-                    showEditShapeDialog(context, id, color);
+                    showEditShapeDialog(context, id, color, latlng);
                   },
                 ),
                 ListTile(
@@ -2118,7 +2185,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.pop(context);
-                    showDeleteEntryWarning(context, id);
+                    showDeleteEntryWarning(context, id, latlng);
                   },
                 ),
                 ListTile(
@@ -2135,7 +2202,7 @@ class OdysseyMainState extends State<OdysseyMain> {
     );
   }
 
-  void showDeleteEntryWarning(BuildContext context, int id) {
+  void showDeleteEntryWarning(BuildContext context, int id, LatLng latLng) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
@@ -2164,10 +2231,12 @@ class OdysseyMainState extends State<OdysseyMain> {
                 child: Text('OK', style: dialogBody),
                 onPressed: () async {
                   Navigator.pop(context);
-                  pins.removeAt(id - 1);
-                  await OdysseyDatabase.instance.initDBfromState();
-                  //OdysseyDatabase.instance.deletePinDB(id);
-                  reenumerateState();
+                  if (filter == "") {
+                    await OdysseyDatabase.instance.deletePinDB(id);
+                  } else {
+                    await OdysseyDatabase.instance.deletePinbyLatLngDB(latLng);
+                  }
+                  await reenumerateState();
                 },
               )
             ]);
@@ -2259,7 +2328,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                   //noteTextController.dispose();
                   if (!context.mounted) return;
                   Navigator.pop(context);
-                  reenumerateState();
+                  await reenumerateState();
                 },
               ),
               TextButton(
@@ -2277,22 +2346,27 @@ class OdysseyMainState extends State<OdysseyMain> {
                 child: Text('OK',
                     style: GoogleFonts.quicksand(
                         fontWeight: FontWeight.w700, color: contentColor)),
-                onPressed: () {
+                onPressed: () async {
                   caption = captionTextController.text;
                   note = noteTextController.text;
-                  OdysseyDatabase.instance.updatePinsDB(id, caption, "caption");
-                  OdysseyDatabase.instance.updatePinsDB(id, note, "note");
+                  await OdysseyDatabase.instance
+                      .updatePinsDB(id, caption, "caption");
+                  await OdysseyDatabase.instance.updatePinsDB(id, note, "note");
                   if (!context.mounted) return;
                   Navigator.pop(context);
-                  reenumerateState();
+                  await reenumerateState();
                 },
               )
             ]);
       },
-    );
+    ).whenComplete(() {
+      noteTextController.dispose();
+      captionTextController.dispose();
+    });
   }
 
-  void showEditColorDialog(BuildContext context, int id, Color initialColor) {
+  void showEditColorDialog(
+      BuildContext context, int id, Color initialColor, LatLng latLng) {
     Color tempPickerColor = initialColor; // Use a temporary variable for picker
 
     showDialog(
@@ -2330,14 +2404,14 @@ class OdysseyMainState extends State<OdysseyMain> {
                 ),
                 TextButton(
                   child: Text('OK', style: dialogBody),
-                  onPressed: () {
+                  onPressed: () async {
                     pincolor = tempPickerColor; // Update global pincolor
                     colorToHex(pincolor); // Update global colorBuffer
-                    OdysseyDatabase.instance
+                    await OdysseyDatabase.instance
                         .updatePinsDB(id, pincolor, "color");
                     if (!context.mounted) return;
                     Navigator.pop(context);
-                    reenumerateState();
+                    await reenumerateState();
                   },
                 )
               ]);
@@ -2417,7 +2491,7 @@ class OdysseyMainState extends State<OdysseyMain> {
     }
   }
 
-  void reenumerateState() async {
+  Future<void> reenumerateState() async {
     cleanBuffers();
     pinCounter = 0;
     pins.clear();
@@ -2428,22 +2502,30 @@ class OdysseyMainState extends State<OdysseyMain> {
       statepolylines = {};
       journal = [];
     });
-    //await OdysseyDatabase.instance.initStatefromDB();
-    populateMapfromState(startup: false);
+    await populateMapfromState(startup: false);
     cleanBuffers();
   }
 
-  Future appendFromCurrentLocation() async {
+  Future<void> appendFromCurrentLocation() async {
     try {
-      currentLocation = await getCurrentLocation(context, accuracy: "high");
-      appendMarker(currentLocation);
+      final LatLng? location =
+          await getCurrentLocation(context, accuracy: "high");
+      if (location != null) {
+        currentLocation = location;
+        await appendMarker(currentLocation);
+      } else {
+        if (!mounted) return;
+        simpleDialog(context, "No Location", "Unable to Determine Location",
+            "Check your Connection or Settings.", "error");
+      }
     } catch (e) {
+      if (!mounted) return;
       simpleDialog(context, "No Location", "Unable to Determine Location",
           "Check your Connection or Settings.", "error");
     }
   }
 
-  Future getCurrentLocation(BuildContext context,
+  Future<LatLng?> getCurrentLocation(BuildContext context,
       {required String accuracy}) async {
     if (!await checkConnection(context)) {
       return null;
@@ -2528,7 +2610,16 @@ class OdysseyMainState extends State<OdysseyMain> {
         break;
     }
     try {
-      currentLocation = await getCurrentLocation(context, accuracy: "high");
+      final LatLng? location =
+          await getCurrentLocation(context, accuracy: "high");
+      if (location == null) {
+        if (!mounted) return;
+        simpleDialog(context, "No Location", "Unable To Determine Location",
+            "Check Your Connection Or Settings And Try Again", "error");
+        return;
+      }
+      currentLocation = location;
+      if (!mounted) return;
       setState(() {
         statecircles.add(Circle(
             circleId: CircleId("1"),
@@ -2547,11 +2638,13 @@ class OdysseyMainState extends State<OdysseyMain> {
           ),
         ),
       );
-      await Future.delayed(Duration(seconds: 3));
+      await Future<void>.delayed(Duration(seconds: 3));
+      if (!mounted) return;
       setState(() {
         deleteCircle(1);
       });
     } catch (e) {
+      if (!mounted) return;
       simpleDialog(context, "No Location", "Unable To Determine Location",
           "Check Your Connection Or Settings And Try Again", "error");
       print(e);
@@ -2640,6 +2733,20 @@ class OdysseyMainState extends State<OdysseyMain> {
                                 aspectRatio: 1,
                                 child: MobileScanner(
                                     controller: scanController,
+                                    errorBuilder: (context, error) {
+                                      return Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(16.0),
+                                          child: Text(
+                                            'Camera Error: ${error.errorCode.name}\n${error.errorDetails?.message ?? ""}',
+                                            textAlign: TextAlign.center,
+                                            style: GoogleFonts.quicksand(
+                                                fontSize: 13,
+                                                color: Colors.red),
+                                          ),
+                                        ),
+                                      );
+                                    },
                                     fit: BoxFit.fill,
                                     onDetect: (capture) async {
                                       final List barcodes = capture.barcodes;
@@ -2650,22 +2757,23 @@ class OdysseyMainState extends State<OdysseyMain> {
                                           List<String> capturedValue =
                                               (barcode.rawValue.toString())
                                                   .split(RegExp(r'[&=]'));
-                                          LatLng location =
-                                              await reverseGeocoder(
-                                                  stringToLocation(capturedValue[
-                                                      capturedValue.indexWhere(
-                                                              (element) =>
-                                                                  element ==
-                                                                  "latlng") +
-                                                          1]));
-                                          pincolor = Color(int.parse(
-                                              capturedValue[
-                                                      (capturedValue.indexWhere(
-                                                              (element) =>
-                                                                  element ==
-                                                                  "color")) +
+                                          LatLng latLng = stringToLocation(
+                                              capturedValue[capturedValue
+                                                      .indexWhere((element) =>
+                                                          element == "latlng") +
+                                                  1]);
+                                          String location =
+                                              await reverseGeocoder(latLng);
+
+                                          pincolor = Color(int.tryParse(
+                                                  capturedValue[(capturedValue
+                                                              .indexWhere(
+                                                                  (element) =>
+                                                                      element ==
+                                                                      "color")) +
                                                           1]
-                                                  .toString()));
+                                                      .toString()) ??
+                                              int.parse(defaultPinColor));
                                           if (!context.mounted) return;
                                           Navigator.pop(context);
                                           showDialog(
@@ -2701,9 +2809,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                                                                       color:
                                                                           contentColor)),
                                                               const Text(""),
-                                                              Text(
-                                                                  locationToString(
-                                                                      location),
+                                                              Text(location,
                                                                   style: GoogleFonts.quicksand(
                                                                       fontWeight:
                                                                           FontWeight
@@ -2751,10 +2857,16 @@ class OdysseyMainState extends State<OdysseyMain> {
                                                                   color:
                                                                       contentColor)),
                                                       onPressed: () {
+                                                        if (pins.isNotEmpty) {
+                                                          pincolor = pins
+                                                              .last.pincolor;
+                                                        } else {
+                                                          pincolor = Color(
+                                                              int.parse(
+                                                                  defaultPinColor));
+                                                        }
                                                         Navigator.of(context)
                                                             .pop();
-                                                        scanController
-                                                            .dispose();
                                                       },
                                                     ),
                                                     TextButton(
@@ -2786,12 +2898,14 @@ class OdysseyMainState extends State<OdysseyMain> {
                                                                         "shape") +
                                                                     1]
                                                             .toString();
-                                                        colorToHex(Color(int.parse(capturedValue[
-                                                            (capturedValue.indexWhere(
-                                                                    (element) =>
-                                                                        element ==
-                                                                        "color")) +
-                                                                1])));
+                                                        colorToHex(Color(int.tryParse(
+                                                                capturedValue[
+                                                                    (capturedValue.indexWhere((element) =>
+                                                                            element ==
+                                                                            "color")) +
+                                                                        1]) ??
+                                                            int.parse(
+                                                                defaultPinColor)));
                                                         appendMarker(stringToLocation(capturedValue[
                                                             capturedValue.indexWhere(
                                                                     (element) =>
@@ -2804,8 +2918,6 @@ class OdysseyMainState extends State<OdysseyMain> {
                                                                 const SnackBar(
                                                                     content: Text(
                                                                         'Added Journal Entry.')));
-                                                        scanController
-                                                            .dispose();
                                                       },
                                                     )
                                                   ]);
@@ -2816,7 +2928,9 @@ class OdysseyMainState extends State<OdysseyMain> {
                                     })))),
                     SizedBox(height: 25)
                   ]);
-            });
+            }).whenComplete(() {
+          scanController.dispose();
+        });
       } else {
         simpleDialog(context, "Unable To Use Camera",
             "Check Your Settings And Try Again", "", "error");
@@ -2827,27 +2941,33 @@ class OdysseyMainState extends State<OdysseyMain> {
     }
   }
 
-  void deleteLastMarker() {
-    Marker lastmarker = statemarkers.firstWhere(
-        (marker) => marker.markerId.value == (statemarkers.length).toString());
-    pins.removeLast();
-    journal.removeLast();
-    OdysseyDatabase.instance.deletePinDB(pinCounter);
-    pinCounter--;
-    setState(() {
-      statemarkers.removeWhere((value) => value == lastmarker);
-      if (waypoints.values.contains(lastmarker.position)) {
-        waypoints.removeWhere((key, value) => value == lastmarker.position);
-        statepolylines.clear();
-        statepolylines.add(Polyline(
-            polylineId: PolylineId(waypointCounter.toString()),
-            points: (waypoints.values.toList()),
-            width: 5,
-            color: Color(int.parse(
-                routeColors[Random().nextInt(routeColors.length - 1)]
-                    .toString()))));
+  Future<void> deleteLastMarker() async {
+    if (pins.isNotEmpty && statemarkers.isNotEmpty) {
+      Marker lastmarker = statemarkers.firstWhere((marker) =>
+          marker.markerId.value == (statemarkers.length).toString());
+      pins.removeLast();
+      journal.removeLast();
+      if (kIsWeb) {
+        await OdysseyDatabaseWeb.instance.deletePinDB(pinCounter);
+      } else {
+        await OdysseyDatabase.instance.deletePinDB(pinCounter);
       }
-    });
+      pinCounter--;
+      setState(() {
+        statemarkers.removeWhere((value) => value == lastmarker);
+        if (waypoints.values.contains(lastmarker.position)) {
+          waypoints.removeWhere((key, value) => value == lastmarker.position);
+          statepolylines.clear();
+          statepolylines.add(Polyline(
+              polylineId: PolylineId(waypointCounter.toString()),
+              points: (waypoints.values.toList()),
+              width: 5,
+              color: Color(int.parse(
+                  routeColors[Random().nextInt(routeColors.length - 1)]
+                      .toString()))));
+        }
+      });
+    }
   }
 
   void colorPicker(BuildContext context) {
@@ -3117,6 +3237,7 @@ class OdysseyMainState extends State<OdysseyMain> {
     mapController = controller;
     await populateMapfromState(startup: true);
     if (onboarding == 1) {
+      if (!mounted) return;
       onboardDialog(context);
       print("Onboarding...");
     } else {
@@ -3143,12 +3264,9 @@ class OdysseyMainState extends State<OdysseyMain> {
     }
   }
 
-  Future presentNearBy() async {
+  Future<void> presentNearBy() async {
     try {
       if (await getCurrentLocation(context, accuracy: "high") != null) {
-        final placeskey = places.GoogleMapsPlaces(apiKey: apikey);
-        places.PlacesSearchResponse response;
-
         final categories = [
           "Accounting",
           "Airport",
@@ -3247,7 +3365,9 @@ class OdysseyMainState extends State<OdysseyMain> {
           "Veterinary Care",
           "Zoo",
         ];
-
+        if (!mounted) return;
+        final placeskey = places.GoogleMapsPlaces(apiKey: apikey);
+        places.PlacesSearchResponse response;
         showModalBottomSheet(
             context: context,
             constraints: const BoxConstraints(maxWidth: 750),
@@ -3290,50 +3410,63 @@ class OdysseyMainState extends State<OdysseyMain> {
                                     catselection = selected ? index : null;
                                     nearbyresults.clear();
                                   });
-
-                                  response =
-                                      await placeskey.searchNearbyWithRadius(
-                                          places.Location(
-                                              lat: currentLocation.latitude,
-                                              lng: currentLocation.longitude),
-                                          5000,
-                                          type: ((categories[index])
-                                                  .toLowerCase())
-                                              .replaceAll(" ", "_"));
-                                  setState(() {
-                                    if (response.results.isNotEmpty) {
-                                      for (int i = 0;
-                                          i < response.results.length;
-                                          i++) {
-                                        nearbyresults.add(NearByData(
-                                            name: response.results[i].name,
-                                            category: categories[index],
-                                            rating:
-                                                response.results[i].rating ?? 0,
-                                            coor: LatLng(
-                                                response.results[i].geometry?.location.lat ??
-                                                    0,
-                                                response.results[i].geometry
-                                                        ?.location.lng ??
-                                                    0),
-                                            distance: latLngDifferenceToKmMiles(
-                                                inputOne: LatLng(
-                                                    currentLocation.latitude,
-                                                    currentLocation.longitude),
-                                                inputTwo: LatLng(
-                                                    response.results[i].geometry
-                                                            ?.location.lat ??
-                                                        0,
-                                                    response.results[i].geometry
-                                                            ?.location.lng ??
-                                                        0)),
-                                            id: i,
-                                            price: priceToString(response.results[i].priceLevel),
-                                            photoRef: response.results[i].photos.isNotEmpty ? response.results[i].photos.first.toJson()["photo_reference"] : "",
-                                            state: true));
+                                  if (!selected) return;
+                                  try {
+                                    response =
+                                        await placeskey.searchNearbyWithRadius(
+                                            places.Location(
+                                                lat: currentLocation.latitude,
+                                                lng: currentLocation.longitude),
+                                            5000,
+                                            type: ((categories[index])
+                                                    .toLowerCase())
+                                                .replaceAll(" ", "_"));
+                                    if (!context.mounted) return;
+                                    setState(() {
+                                      if (response.results.isNotEmpty) {
+                                        for (int i = 0;
+                                            i < response.results.length;
+                                            i++) {
+                                          nearbyresults.add(NearByData(
+                                              name: response.results[i].name,
+                                              category: categories[index],
+                                              rating: response.results[i].rating ??
+                                                  0,
+                                              coor: LatLng(
+                                                  response.results[i].geometry?.location.lat ??
+                                                      0,
+                                                  response.results[i].geometry
+                                                          ?.location.lng ??
+                                                      0),
+                                              distance: latLngDifferenceToKmMiles(
+                                                  inputOne: LatLng(
+                                                      currentLocation.latitude,
+                                                      currentLocation
+                                                          .longitude),
+                                                  inputTwo: LatLng(
+                                                      response
+                                                              .results[i]
+                                                              .geometry
+                                                              ?.location
+                                                              .lat ??
+                                                          0,
+                                                      response.results[i].geometry?.location.lng ?? 0)),
+                                              id: i,
+                                              price: priceToString(response.results[i].priceLevel),
+                                              photoRef: response.results[i].photos.isNotEmpty ? response.results[i].photos.first.toJson()["photo_reference"] : "",
+                                              state: true));
+                                        }
                                       }
-                                    }
-                                  });
+                                    });
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    simpleDialog(
+                                        context,
+                                        "An Error Occurred",
+                                        "Check your Connection or Settings.",
+                                        "",
+                                        "error");
+                                  }
                                 })
                           ]);
                         }).toList(),
@@ -3373,13 +3506,16 @@ class OdysseyMainState extends State<OdysseyMain> {
                                           bytes =
                                               await googlePlacePhotoReftoBytes(
                                                   nearbyresults[index]
-                                                      .photoRef!);
+                                                          .photoRef ??
+                                                      "");
                                         }
+                                        String location = await reverseGeocoder(
+                                            nearbyresults[index].coor);
+                                        if (!context.mounted) return;
                                         nearbyDialog(
                                             context,
                                             nearbyresults[index].name,
-                                            await reverseGeocoder(
-                                                nearbyresults[index].coor),
+                                            location,
                                             nearbyresults[index].coor,
                                             nearbyresults[index]
                                                 .rating
@@ -3442,18 +3578,23 @@ class OdysseyMainState extends State<OdysseyMain> {
                   ],
                 ));
               });
-            });
+            }).whenComplete(() {
+          placeskey.dispose();
+        });
       } else {
+        if (!mounted) return;
         simpleDialog(context, "No Location", "Unable To Determine Location",
             "Check Your Connection Or Settings And Try Again", "error");
       }
     } catch (e) {
+      if (!mounted) return;
       simpleDialog(context, "No Location", "Unable To Determine Location",
           "Check Your Connection Or Settings And Try Again", "error");
     }
   }
 
-  Future photoOnboarding(BuildContext context, int id) async {
+  Future<void> photoOnboarding(
+      BuildContext context, int id, LatLng latLng) async {
     showDialog(
       context: context,
       builder: (BuildContext context) {
@@ -3474,9 +3615,9 @@ class OdysseyMainState extends State<OdysseyMain> {
                         await photo.pickImage(source: ImageSource.gallery);
                     if (selectedPhoto != null) {
                       selectedPhotoToData = await selectedPhoto.readAsBytes();
-                      OdysseyDatabase.instance
+                      await OdysseyDatabase.instance
                           .updatePinsDB(id, selectedPhotoToData, "photo");
-                      reenumerateState();
+                      await reenumerateState();
                     }
                   } catch (e) {
                     if (!context.mounted) return;
@@ -3495,9 +3636,9 @@ class OdysseyMainState extends State<OdysseyMain> {
                         await photo.pickImage(source: ImageSource.camera);
                     if (selectedPhoto != null) {
                       selectedPhotoToData = await selectedPhoto.readAsBytes();
-                      OdysseyDatabase.instance
+                      await OdysseyDatabase.instance
                           .updatePinsDB(id, selectedPhotoToData, "photo");
-                      reenumerateState();
+                      await reenumerateState();
                     }
                   } catch (e) {
                     if (!context.mounted) return;
@@ -3528,6 +3669,10 @@ class OdysseyMainState extends State<OdysseyMain> {
 
   @override
   Widget build(BuildContext context) {
+    //Thanks to iPhone Duo we have to now detect the left and right side sigh
+    final padding = MediaQuery.paddingOf(context);
+    final double leftInset = padding.left;
+    final double rightInset = padding.right;
     Widget actionMenu() => PopupMenuButton<int>(
         tooltip: "Show Pin Menu",
         itemBuilder: (context) => [
@@ -3816,7 +3961,8 @@ class OdysseyMainState extends State<OdysseyMain> {
                 child: Align(
                     alignment: Alignment.topLeft,
                     child: Padding(
-                        padding: const EdgeInsets.all(16.0),
+                        padding: EdgeInsets.fromLTRB(
+                            16.0 + leftInset, 16.0, 16.0 + rightInset, 16.0),
                         child: Wrap(
                           direction: Axis.vertical,
                           spacing: 6,
@@ -3878,7 +4024,8 @@ class OdysseyMainState extends State<OdysseyMain> {
                         )))),
             Positioned(
                 child: Padding(
-                    padding: const EdgeInsets.all(16.0),
+                    padding: EdgeInsets.fromLTRB(
+                        16.0 + leftInset, 16.0, 16.0 + rightInset, 16.0),
                     child: Align(
                         alignment: Alignment.topRight,
                         child: Wrap(
@@ -3914,7 +4061,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                                     double currentZoomLevel =
                                         await mapController.getZoomLevel();
                                     currentZoomLevel = currentZoomLevel + 2;
-                                    mapController.animateCamera(
+                                    await mapController.animateCamera(
                                       CameraUpdate.newCameraPosition(
                                         CameraPosition(
                                           target: center,
@@ -3925,8 +4072,9 @@ class OdysseyMainState extends State<OdysseyMain> {
                                     );
                                     mapZoom =
                                         await mapController.getZoomLevel();
-                                    OdysseyDatabase.instance.updatePrefsDB(
-                                        mapZoom, bearing, mapType);
+                                    await OdysseyDatabase.instance
+                                        .updatePrefsDB(
+                                            mapZoom, bearing, mapType);
                                   }),
                             ),
                             Container(
@@ -3958,7 +4106,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                                   double currentZoomLevel =
                                       await mapController.getZoomLevel();
                                   currentZoomLevel = currentZoomLevel - 2;
-                                  mapController.animateCamera(
+                                  await mapController.animateCamera(
                                     CameraUpdate.newCameraPosition(
                                       CameraPosition(
                                         target: center,
@@ -3968,7 +4116,7 @@ class OdysseyMainState extends State<OdysseyMain> {
                                     ),
                                   );
                                   mapZoom = await mapController.getZoomLevel();
-                                  OdysseyDatabase.instance
+                                  await OdysseyDatabase.instance
                                       .updatePrefsDB(mapZoom, bearing, mapType);
                                 },
                               ),

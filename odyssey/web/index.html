@@ -20,8 +20,20 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Odyssey">
-  <script async defer
-    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyD0KUvgW3e3ts3WkIob9RBzjGP6RvU7FeQ&callback=initMap"></script>
+  <script src="config.js"></script>
+  <script>
+    if (window.ODYSSEY_MAPS_API_KEY) {
+      const mapsScript = document.createElement('script');
+      mapsScript.src = 'https://maps.googleapis.com/maps/api/js?key=' +
+        encodeURIComponent(window.ODYSSEY_MAPS_API_KEY) +
+        '&callback=initMap';
+      mapsScript.async = true;
+      mapsScript.defer = true;
+      document.head.appendChild(mapsScript);
+    } else {
+      console.error('Google Maps API key is missing. Define window.ODYSSEY_MAPS_API_KEY in web/config.js.');
+    }
+  </script>
 
 
   <!-- iOS meta tags & icons -->

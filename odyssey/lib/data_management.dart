@@ -4,7 +4,7 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:path/path.dart';
 import 'package:odyssey/main.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,7 +21,8 @@ double defaultBearing = 0;
 String defaultPinColor = '0xffff0000';
 double defaultMapZoom = 4.0;
 String pathBuffer = "";
-final hexColorRegexFull = RegExp(r'^0x[fF]{2}[a-fA-F0-9]{6}$'); //Full Flutter 8-digit HEX
+final hexColorRegexFull =
+    RegExp(r'^0x[fF]{2}[a-fA-F0-9]{6}$'); //Full Flutter 8-digit HEX
 final hexColorRegexWeb = RegExp(r'^#?[a-fA-F0-9]{6}$'); //Short Web 6-digit HEX
 
 //We can use these functions to do different types of conversions that we normally wouldn't be able to do
@@ -71,7 +72,7 @@ MapType stringToMapType(String maptype) {
 }
 
 String mapTypeToString(MapType maptype) {
-  switch (mapType) {
+  switch (maptype) {
     case MapType.normal:
       return "Standard";
     case MapType.hybrid:
@@ -90,7 +91,7 @@ class OdysseyDatabase {
   static Database? _database;
   OdysseyDatabase._init();
 
-  Future _initDB(String fpath) async {
+  Future<Database> _initDB(String fpath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, fpath);
     print(path);
@@ -101,18 +102,18 @@ class OdysseyDatabase {
         version: 2, onCreate: createDB, onUpgrade: upgradeDB);
   }
 
-  Future get database async {
+  Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB('OdysseyDB.db');
     return _database!;
   }
 
-  Future createDB(Database db, int version) async {
-    db.execute(
+  Future<void> createDB(Database db, int version) async {
+    await db.execute(
         'CREATE TABLE Pins (id INTEGER, caption TEXT, color TEXT, lat FLOAT, lng FLOAT, date TEXT, location TEXT, shape TEXT, note MEDIUMTEXT, photo LONGBLOB, waypoint INTEGER)');
-    db.execute(
+    await db.execute(
         'CREATE TABLE Prefs (mapcenterlat FLOAT, mapcenterlng FLOAT, maplayer TEXT, bearing INT(255), pincolor TEXT, mapzoom INT(255), onboarding TINYINT)');
-    db.rawInsert(
+    await db.rawInsert(
         'INSERT INTO Prefs (mapcenterlat, mapcenterlng, maplayer, bearing, pincolor, mapzoom, onboarding) VALUES(?, ?, ?, ?, ?, ?, ?)',
         [
           defaultCenterLat,
@@ -128,7 +129,7 @@ class OdysseyDatabase {
     onboarding = 1;
   }
 
-  Future addPinDB(
+  Future<void> addPinDB(
       int id,
       String caption,
       String date,
@@ -144,7 +145,7 @@ class OdysseyDatabase {
     double lat = latLng.latitude;
     double lng = latLng.longitude;
 
-    db.rawInsert(
+    await db.rawInsert(
         'INSERT INTO Pins (id, caption, color, lat, lng, date, location, shape, note, photo, waypoint) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           '$id',
@@ -161,12 +162,13 @@ class OdysseyDatabase {
         ]);
   }
 
-  Future closeDB() async {
+  Future<void> closeDB() async {
     final db = await instance.database;
-    db.close();
+    await db.close();
+    _database = null;
   }
 
-  Future updatePrefsDB(double mapZoom, double bearing, MapType mt) async {
+  Future<void> updatePrefsDB(double mapZoom, double bearing, MapType mt) async {
     final db = await instance.database;
     print(
         "Updating values (Zoom, Bearing, Map Details): $mapZoom, $bearing, $mt");
@@ -176,12 +178,12 @@ class OdysseyDatabase {
     Hijacking the pincolors pref because it's redundant when populateMapfromState assigns the last pin's color as current color
         Since I never thought to assign an ID to prefs because I didn't orgininally think that I needed it, will use the now redundant variable as a mock ID
  */
-    db.rawUpdate(
+    await db.rawUpdate(
         '''UPDATE Prefs SET mapzoom = ?, bearing = ?, maplayer = ? WHERE pincolor = ?''',
         [mapZoom, bearing, mt.toString(), '0xffff0000']);
   }
 
-  Future updatePinsDB(int id, content, String type) async {
+  Future<void> updatePinsDB(int id, content, String type) async {
     //What are we updating, it's new contents and what kind it is
     final db = await instance.database;
 
@@ -189,50 +191,55 @@ class OdysseyDatabase {
       case "latlng":
         double lat = content.latitude;
         double lng = content.longitude;
-        db.rawUpdate('''UPDATE Pins SET lat = ?, lng = ? WHERE id = ?''',
+        await db.rawUpdate('''UPDATE Pins SET lat = ?, lng = ? WHERE id = ?''',
             [lat, lng, id]);
         break;
 
       case "location":
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET location = ? WHERE id = ?''', [content, id]);
         break;
 
       case "caption":
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET caption = ? WHERE id = ?''', [content, id]);
         break;
 
       case "note":
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET note = ? WHERE id = ?''', [content, id]);
         break;
 
       case "color":
-        db.rawUpdate('''UPDATE Pins SET color = ? WHERE id = ?''',
+        await db.rawUpdate('''UPDATE Pins SET color = ? WHERE id = ?''',
             [colorToString(content), id]);
         break;
 
       case "shape":
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET shape = ? WHERE id = ?''', [content, id]);
         break;
 
       case "photo":
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET photo = ? WHERE id = ?''', [content, id]);
         break;
 
       case "waypoint":
         //We Need To Rebalance The Test Of The Waypoint IDs
-        db.rawUpdate(
+        await db.rawUpdate(
             '''UPDATE Pins SET waypoint = ? WHERE id = ?''', [content, id]);
+        break;
+      case "id":
+        //We Need To Rebalance The Test Of The Waypoint IDs
+        await db.rawUpdate(
+            '''UPDATE Pins SET id = ? WHERE id = ?''', [content, id]);
         break;
     }
   }
 
-  Future initStatefromDB() async {
-/*     Let's using this function to fill up the map and Journal when booting the app
+  Future<void> initStatefromDB() async {
+    /* Let's using this function to fill up the map and Journal when booting the app
     Is using all these variables the way that I am the smartest way to do it?
     Probably not but I'll figure something out later maybe type type-casting is the right way to go */
     final db = await instance.database;
@@ -240,17 +247,20 @@ class OdysseyDatabase {
     if (pathBuffer != "") {
       //Load Prefs Data
       List<Map<String, dynamic>> prefsdbResults = await db.query("Prefs");
-      mapZoom =
-          double.tryParse(prefsdbResults[0]['mapzoom']?.toString() ?? '') ??
-              defaultMapZoom;
-      mapType = stringToMapType(prefsdbResults[0]['maplayer']?.toString() ??
-          defaultMapType.toString());
-      bearing =
-          double.tryParse(prefsdbResults[0]['bearing']?.toString() ?? '') ??
-              defaultBearing;
+      if (prefsdbResults.isNotEmpty) {
+        mapZoom =
+            double.tryParse(prefsdbResults[0]['mapzoom']?.toString() ?? '') ??
+                defaultMapZoom;
+        mapType = stringToMapType(prefsdbResults[0]['maplayer']?.toString() ??
+            defaultMapType.toString());
+        bearing =
+            double.tryParse(prefsdbResults[0]['bearing']?.toString() ?? '') ??
+                defaultBearing;
+      }
 
       //Load User Data
-      List<Map<String, dynamic>> pinsdbResults = await db.query("Pins");
+      List<Map<String, dynamic>> pinsdbResults =
+          await db.query("Pins", orderBy: "id ASC");
       if (pinsdbResults.isEmpty) return;
 
       List<Map<String, dynamic>> waypointCounterBuffer =
@@ -263,19 +273,22 @@ class OdysseyDatabase {
 
       pinCounter = pinsdbResults.length;
 
-/*    This part is the star of the show, we are parsing everything from the Pins DB
+      /* This part is the star of the show, we are parsing everything from the Pins DB
       Then by counter  we are attempting, one by one to place everything on the map */
       for (int i = 0; i <= pinCounter - 1; i++) {
+        final int rowId =
+            int.tryParse(pinsdbResults[i]["id"].toString()) ?? (i + 1);
+
         //Parse the Pin's Color
         //If for whatever reason there is an issue parsing the color HEX...
 
         if ((!hexColorRegexFull
             .hasMatch(pinsdbResults[i]["color"].toString()))) {
-          print("Error With Pin: ${i + 1}");
+          print("Error With Pin: $rowId");
           print(
               "We're going to need to fix it otherwise we will run into issues...");
           await db.rawUpdate('''UPDATE Pins SET color = ? WHERE id = ?''',
-              [defaultPinColor, i + 1]);
+              [defaultPinColor, rowId]);
         }
 
         pincolor = Color(int.tryParse(pinsdbResults[i]["color"].toString()) ??
@@ -287,13 +300,13 @@ class OdysseyDatabase {
             double.tryParse(pinsdbResults[i]["lng"].toString()) == null) {
           //If we run into an issue or something else, let's just not display the pin...
 
-          print("Error With Pin: ${i + 1}");
+          print("Error With Pin: $rowId");
           print(
               "We're going to need to fix it otherwise we will run into issues...");
 
           await db.rawUpdate(
               '''UPDATE Pins SET lat = ?, lng = ? WHERE id = ?''',
-              [0.0, 0.0, i + 1]);
+              [0.0, 0.0, rowId]);
         } else {
           latLng = LatLng(
               double.tryParse(pinsdbResults[i]["lat"].toString()) ?? 0.0,
@@ -317,10 +330,10 @@ class OdysseyDatabase {
     }
   }
 
-  Future initDBfromState() async {
-    clearPinsDB(); //We need to clean out the existing DB and reappend it
+  Future<void> initDBfromState() async {
+    await clearPinsDB(); //We need to clean out the existing DB and reappend it
     for (int i = 0; i < pins.length; i++) {
-      addPinDB(
+      await addPinDB(
           i + 1,
           pins[i].pincaption ?? "",
           pins[i].pindate ?? "",
@@ -334,36 +347,37 @@ class OdysseyDatabase {
     }
   }
 
-  Future resetDB() async {
+  Future<void> resetDB() async {
     final db = await instance.database;
-    db.delete("Pins");
-    db.delete("Prefs");
-    db.rawInsert(
-        'INSERT INTO Prefs (mapcenter, maplayer, bearing, pincolor, zoom) VALUES(?, ?, ?, ?, ?, ?)',
+    await db.delete("Pins");
+    await db.delete("Prefs");
+    await db.rawInsert(
+        'INSERT INTO Prefs (mapcenterlat, mapcenterlng, maplayer, bearing, pincolor, mapzoom, onboarding) VALUES(?, ?, ?, ?, ?, ?, ?)',
         [
           defaultCenterLat,
           defaultCenterLng,
-          defaultMapType,
+          defaultMapType.toString(),
           '$defaultBearing',
           defaultPinColor,
-          '$defaultMapZoom'
+          '$defaultMapZoom',
+          0
         ]);
   }
 
-  void upgradeDB(Database db, int oldVersion, int newVersion) async {
+  Future<void> upgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < newVersion) {
       switch (oldVersion) {
         //If DB version is version 1, it needs to pick up ALL the newer changes, not just the latest ones
         case 1:
           print("Updating DB to Version 2...");
           //Version 2 Changes
-          db.execute(
+          await db.execute(
               "ALTER TABLE Pins ADD COLUMN shape TEXT DEFAULT '$defaultPinShape' NOT NULL;");
-          db.execute(
+          await db.execute(
               "ALTER TABLE Pins ADD COLUMN note MEDIUMTEXT DEFAULT '' NOT NULL;");
-          db.execute("ALTER TABLE Pins ADD COLUMN photo LONGBLOB;");
-          db.execute("ALTER TABLE Pins ADD COLUMN waypoint INTEGER;");
-          db.execute(
+          await db.execute("ALTER TABLE Pins ADD COLUMN photo LONGBLOB;");
+          await db.execute("ALTER TABLE Pins ADD COLUMN waypoint INTEGER;");
+          await db.execute(
               "ALTER TABLE Prefs ADD COLUMN onboarding TINYINT DEFAULT '1' NOT NULL;");
           print("Update Complete.");
           break;
@@ -374,27 +388,73 @@ class OdysseyDatabase {
     }
   }
 
-  Future deletePinDB(int id) async {
+  Future<void> deletePinDB(int id) async {
     final db = await instance.database;
-    db.query("Pins");
-    db.execute("DELETE FROM Pins WHERE id = $id");
+    await db.rawDelete('DELETE FROM Pins WHERE id = ?', [id]);
+    await db.rawUpdate('UPDATE Pins SET id = id - 1 WHERE id > ?', [id]);
+    await db.rawUpdate(
+        'UPDATE Pins SET waypoint = waypoint - 1 WHERE id >= ? AND waypoint IS NOT NULL',
+        [id]);
   }
 
-  Future clearPinsDB() async {
+  Future<int?> getPinByLatLngDB(LatLng latLng) async {
+    //Why does this function exist? Well if we have a filter turned on, the Pins List can't be trusted, so we have have to dig into the DB to find the index
     final db = await instance.database;
-    db.delete("Pins");
+
+    final rows = await db.query(
+      'Pins',
+      columns: ['id'],
+      where: 'lat = ? AND lng = ?',
+      whereArgs: [latLng.latitude, latLng.longitude],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['id'] as int;
   }
 
-  Future clearWaypointsDB() async {
+  Future<LatLng?> getLatLngByPin(int id) async {
     final db = await instance.database;
-    db.execute("ALTER TABLE Pins DROP COLUMN waypoint");
-    db.execute("ALTER TABLE Pins ADD COLUMN waypoint INTEGER;");
+    List<Map<String, dynamic>> pinsdbResults = await db
+        .query("Pins", orderBy: "id ASC", where: 'id = ?', whereArgs: [id]);
+    if (pinsdbResults.isEmpty) return null;
+    if (double.tryParse(pinsdbResults.first["lat"].toString()) == null ||
+        double.tryParse(pinsdbResults.first["lng"].toString()) == null) {
+      return null;
+    } else {
+      return LatLng(
+          double.tryParse(pinsdbResults.first["lat"].toString()) ?? 0.0,
+          double.tryParse(pinsdbResults.first["lng"].toString()) ?? 0.0);
+    }
   }
 
-  Future clearPhotosDB() async {
+  Future<void> deletePinbyLatLngDB(LatLng latLng) async {
+    int? id = await getPinByLatLngDB(latLng);
+    if (id != null) {
+      await deletePinDB(id);
+    }
+  }
+
+  Future<void> deleteWaypointDB(int id) async {
     final db = await instance.database;
-    db.execute("ALTER TABLE Pins DROP COLUMN photo");
-    db.execute("ALTER TABLE Pins ADD COLUMN photo LONGBLOB;");
+    await db.rawUpdate('UPDATE Pins Set waypoint = NULL WHERE id = ?', [id]);
+    await db.rawUpdate(
+        'UPDATE Pins SET waypoint = waypoint - 1 WHERE id > ? AND waypoint IS NOT NULL',
+        [id]);
+  }
+
+  Future<void> clearPinsDB() async {
+    final db = await instance.database;
+    await db.delete("Pins");
+  }
+
+  Future<void> clearWaypointsDB() async {
+    final db = await instance.database;
+    await db.rawUpdate('UPDATE Pins Set waypoint = NULL');
+  }
+
+  Future<void> clearPhotosDB() async {
+    final db = await instance.database;
+    await db.rawUpdate('UPDATE Pins Set photo = NULL');
   }
 }
 
@@ -403,7 +463,7 @@ class OdysseyDatabaseWeb {
   static final OdysseyDatabaseWeb instance = OdysseyDatabaseWeb._init();
   OdysseyDatabaseWeb._init();
 
-  Future initStatefromDB() async {
+  Future<void> initStatefromDB() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     mapZoom = prefs.getDouble("mapZoom") ?? defaultMapZoom;
     mapType = stringToMapType(
@@ -412,47 +472,37 @@ class OdysseyDatabaseWeb {
 
     pinCounter = prefs.getInt("counter") ?? pinCounter;
 
-    pinCounter = 1;
-
     for (int i = 0; i <= pinCounter - 1; i++) {
-      pincolor = Color(
-          int.tryParse(prefs.getStringList("pin_$i")?[2] ?? defaultPinColor) ??
-              int.parse(defaultPinColor));
+      final List<String>? pinData = prefs.getStringList("pin_$i");
+      if (pinData == null || pinData.length < 10) continue;
 
-      LatLng latLng = LatLng(
-          double.tryParse(
-                  prefs.getStringList("pin_$i")?[2].toString() ?? "0.0") ??
-              0.0,
-          double.tryParse(
-                  prefs.getStringList("pin_$i")?[2].toString() ?? "0.0") ??
-              0.0);
+      pincolor = Color(int.tryParse(pinData[2]) ?? int.parse(defaultPinColor));
+
+      LatLng latLng = LatLng(double.tryParse(pinData[3]) ?? 0.0,
+          double.tryParse(pinData[4]) ?? 0.0);
 
       pins.add(PinData(
           pinid: i,
           pincolor: pincolor,
           pincoor: latLng,
-          pindate: prefs.getStringList("pin_$i")?[1].toString(),
-          pinnote: prefs.getStringList("pin_$i")?[8].toString(),
-          pincaption: prefs.getStringList("pin_$i")?[9].toString(),
-          pinshape:
-              prefs.getStringList("pin_$i")?[1].toString() ?? defaultPinShape,
-          pinlocation:
-              prefs.getStringList("pin_$i")?[6].toString() ?? "Location N/A",
-          //pinphoto: Uint8List(int.tryParse(prefs.getStringList("pin_$i")?[7].toString())),
-          pinwaypoint: int.tryParse(
-                  prefs.getStringList("pin_$i")?[2].toString() ?? "0") ??
-              0));
+          pincaption: pinData[0],
+          pindate: pinData[1],
+          pinshape: pinData[5].isNotEmpty ? pinData[5] : defaultPinShape,
+          pinlocation: pinData[6].isNotEmpty ? pinData[6] : "Location N/A",
+          pinnote: pinData[7],
+          //pinphoto: Uint8List(int.tryParse(pinData[8])),
+          pinwaypoint: int.tryParse(pinData[9])));
     }
   }
 
-  Future updatePrefsDB(double mapZoom, double bearing, MapType mt) async {
+  Future<void> updatePrefsDB(double mapZoom, double bearing, MapType mt) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    prefs.setDouble("mapZoom", mapZoom);
-    prefs.setDouble("bearing", bearing);
-    prefs.setString("mapType", mt.toString());
+    await prefs.setDouble("mapZoom", mapZoom);
+    await prefs.setDouble("bearing", bearing);
+    await prefs.setString("mapType", mt.toString());
   }
 
-  Future addPinDB(
+  Future<void> addPinDB(
       int id,
       String caption,
       String date,
@@ -468,7 +518,7 @@ class OdysseyDatabaseWeb {
     double lat = latLng.latitude;
     double lng = latLng.longitude;
 
-    prefs.setStringList('pin_$id', [
+    await prefs.setStringList('pin_$id', [
       caption,
       date,
       colorToString(color),
@@ -482,13 +532,13 @@ class OdysseyDatabaseWeb {
     ]);
   }
 
-  Future deletePinDB(int id) async {
+  Future<void> deletePinDB(int id) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    prefs.remove('pin_$id');
+    await prefs.remove('pin_$id');
   }
 
-  Future clearPinsDB() async {
+  Future<void> clearPinsDB() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    prefs.clear();
+    await prefs.clear();
   }
 }
